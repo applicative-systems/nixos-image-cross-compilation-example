@@ -1,7 +1,7 @@
 {
   config,
-  pkgs,
   lib,
+  modulesPath,
   ...
 }:
 
@@ -10,10 +10,15 @@
   networking.hostName = "crosscomp-example";
 
   imports = [
+    (modulesPath + "/profiles/minimal.nix")
+    (modulesPath + "/profiles/perlless.nix")
     ./image.nix
-    ./size-reduction.nix
-    ./serial-console.nix
   ];
+
+  system.disableInstallerTools = true;
+  programs.nano.enable = false;
+  programs.fuse.enable = false;
+  security.sudo.enable = false;
 
   services.getty.helpLine = ''
     ███╗   ██╗██╗██╗  ██╗ ██████╗ █████╗ ██████╗ ███████╗███╗   ███╗██╗   ██╗

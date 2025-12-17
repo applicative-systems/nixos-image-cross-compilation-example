@@ -14,107 +14,42 @@
         "aarch64-darwin"
       ];
 
-      forEachSystem =
-        f:
-        builtins.mapAttrs (system: g: g inputs.nixpkgs.legacyPackages.${system}) (lib.genAttrs systems f);
-
-      toLinux = builtins.replaceStrings [ "darwin" ] [ "linux" ];
-      extendConfiguration = c: module: c.extendModules { modules = [ module ]; };
-
-      image = p: p.config.system.build.image;
-      sysupdate-package = p: p.config.system.build.sysupdate-package;
+      forEachSystem = lib.genAttrs systems;
     in
     {
       packages = forEachSystem (
-        system: pkgs:
+        system:
         let
           # all these images build on macOS, too.
           # macOS however needs linux-builder setup:
           # https://nixcademy.com/posts/macos-linux-builder/
-          linuxSystem = toLinux system;
-          defaultImage = extendConfiguration inputs.self.nixosConfigurations.appliance (
-            { lib, ... }:
-            {
-              nixpkgs = {
-                buildPlatform = lib.mkDefault linuxSystem;
-                hostPlatform = lib.mkDefault linuxSystem;
-              };
-              system.image.version = lib.mkDefault "1";
-            }
-          );
-          defaultImage2 = extendConfiguration defaultImage {
-            system.image.version = "2";
-          };
-
+          linuxSystem = builtins.replaceStrings [ "darwin" ] [ "linux" ] system;
         in
         {
-          run-image = pkgs.callPackage ./run-image.nix {
-            # macOS: Use linux-builder to build OVMF
-            OVMF =
-              if pkgs.stdenv.isLinux then
-                pkgs.OVMF
-              else
-                (import inputs.nixpkgs { system = toLinux system; }).OVMF;
-          };
-
-          image-v1-x86_64 = image (
-            extendConfiguration defaultImage {
-              nixpkgs.hostPlatform = "x86_64-linux";
-            }
-          );
-          image-v1-aarch64 = image (
-            extendConfiguration defaultImage {
-              nixpkgs.hostPlatform = "aarch64-linux";
-            }
-          );
+          image-x86_64 =
+            (inputs.self.nixosConfigurations.image.extendModules {
+              modules = [
+                {
+                  nixpkgs.buildPlatform = linuxSystem;
+                  nixpkgs.hostPlatform = "x86_64-linux";
+                }
+              ];
+            }).config.system.build.image;
+          image-aarch64 =
+            (inputs.self.nixosConfigurations.image.extendModules {
+              modules = [
+                {
+                  nixpkgs.buildPlatform = linuxSystem;
+                  nixpkgs.hostPlatform = "aarch64-linux";
+                }
+              ];
+            }).config.system.build.image;
         }
       );
 
       checks = inputs.self.packages;
 
-      apps = forEachSystem (
-        system: pkgs:
-        let
-          inherit (inputs.self.packages.${system}) run-image;
-
-          vm-demo =
-            arch:
-            let
-              demoSystem = "${arch}-linux";
-              inherit (inputs.nixpkgs.legacyPackages.${demoSystem}) OVMF;
-            in
-            {
-              type = "app";
-              program =
-                let
-                  appl = extendConfiguration inputs.self.nixosConfigurations.appliance {
-                    nixpkgs = {
-                      buildPlatform = toLinux system;
-                      hostPlatform = demoSystem;
-                    };
-                  };
-
-                in
-                builtins.toString (
-                  pkgs.writeShellScript "vm-demo" ''
-                    ${
-                      run-image.override {
-                        targetArch = arch;
-                        inherit OVMF;
-                      }
-                    }/bin/run-image ${image appl}/*.raw
-                  ''
-                );
-            };
-        in
-        {
-          default = inputs.self.apps.${system}."vm-demo-${pkgs.stdenv.hostPlatform.qemuArch}";
-          vm-demo-x86_64 = vm-demo "x86_64";
-          vm-demo-aarch64 = vm-demo "aarch64";
-        }
-      );
-
-      nixosConfigurations.appliance = inputs.nixpkgs.lib.nixosSystem {
+      nixosConfigurations.image = inputs.nixpkgs.lib.nixosSystem {
         modules = [ ./system-configuration/configuration.nix ];
       };
     };
